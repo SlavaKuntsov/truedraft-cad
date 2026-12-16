@@ -1,5 +1,22 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+
 	let { active = '' }: { active?: string } = $props();
+	type Locale = 'en' | 'ru';
+	let locale = $state<Locale>('en');
+
+	onMount(() => {
+		const stored = window.localStorage.getItem('truedraft-locale');
+		if (stored === 'ru' || stored === 'en') locale = stored;
+	});
+
+	function changeLocale(event: Event): void {
+		const next = (event.currentTarget as HTMLSelectElement).value as Locale;
+		locale = next;
+		window.localStorage.setItem('truedraft-locale', next);
+		window.dispatchEvent(new CustomEvent<Locale>('truedraft-locale-change', { detail: next }));
+		document.documentElement.lang = next === 'ru' ? 'ru' : 'en';
+	}
 </script>
 
 <header class="td-header">
@@ -14,16 +31,20 @@
 		</a>
 
 				<nav class="td-nav" aria-label="Primary">
-					<a href="/studio" class="nav-desktop-only" class:active={active === 'studio'}>Studio</a>
-					<a href="/templates" class:active={active === 'templates'}>Templates</a>
-					<a href="/pricing" class:active={active === 'pricing'}>Pricing</a>
-					<a href="/open-source" class="nav-desktop-only" class:active={active === 'open-source'}>Open Source</a>
-						<a href="/refunds" class="nav-tablet-only" class:active={active === 'refunds'}>Refunds</a>
-					<a href="/account" class="nav-desktop-only" class:active={active === 'account'}>Account</a>
+					<a href="/studio" class="nav-desktop-only" class:active={active === 'studio'}>{locale === 'ru' ? 'Студия' : 'Studio'}</a>
+					<a href="/templates" class:active={active === 'templates'}>{locale === 'ru' ? 'Шаблоны' : 'Templates'}</a>
+					<a href="/pricing" class:active={active === 'pricing'}>{locale === 'ru' ? 'Цены' : 'Pricing'}</a>
+					<a href="/open-source" class="nav-desktop-only" class:active={active === 'open-source'}>{locale === 'ru' ? 'Открытый код' : 'Open Source'}</a>
+					<a href="/refunds" class="nav-tablet-only" class:active={active === 'refunds'}>{locale === 'ru' ? 'Возврат' : 'Refunds'}</a>
+					<a href="/account" class="nav-desktop-only" class:active={active === 'account'}>{locale === 'ru' ? 'Аккаунт' : 'Account'}</a>
 				</nav>
 
 			<div class="td-header-cta">
-				<a href="/studio" class="btn btn-primary btn-sm">Launch Studio</a>
+				<select class="locale-select" aria-label="Language" value={locale} onchange={changeLocale}>
+					<option value="en">EN</option>
+					<option value="ru">RU</option>
+				</select>
+				<a href="/studio" class="btn btn-primary btn-sm">{locale === 'ru' ? 'Открыть студию' : 'Launch Studio'}</a>
 			</div>
 		</div>
 	</header>
@@ -74,7 +95,22 @@
 		}
 
 		.td-header-cta {
+			display: flex;
+			align-items: center;
+			gap: 8px;
 			flex-shrink: 0;
+		}
+
+		.locale-select {
+			border: 1px solid var(--td-line);
+			background: var(--td-paper);
+			color: var(--td-ink);
+			border-radius: 6px;
+			padding: 6px 4px;
+			font: inherit;
+			font-size: 12px;
+			font-weight: 600;
+			cursor: pointer;
 		}
 
 		@media (max-width: 820px) {

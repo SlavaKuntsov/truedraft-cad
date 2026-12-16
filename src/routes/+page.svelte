@@ -103,14 +103,42 @@
 		}
 	};
 
+	const RUSSIAN_HERO: Record<string, HeroVariant> = {
+		default: {
+			headlineLines: ['Чертите в масштабе.', 'Экспортируйте настоящие чертежи.', 'Владейте навсегда.'],
+			subcopy:
+				'Открытая 2D- и 3D-CAD-система планировок, работающая прямо в браузере. Чертите стены с точностью до дюйма, обводите эскизы и фото, просматривайте план в 3D и экспортируйте PDF, AutoCAD .DXF и ведомости материалов.',
+			primaryLabel: 'Открыть CAD-студию',
+			primaryHref: '/studio',
+			secondaryLabel: 'Обвести эскиз или фото',
+			secondaryHref: '/studio?modal=trace',
+			quickLinks: [
+				{ label: 'Современный двухэтажный дом', href: '/studio?template=two-story-house-1840' },
+				{ label: 'Коттедж с 2 спальнями', href: '/studio?template=craftsman-2br' },
+				{ label: 'Переделка гаража в ADU', href: '/studio?template=garage-conversion-adu' },
+				{ label: 'Ремонт кухни', href: '/studio?template=kitchen-remodel' },
+				{ label: 'Главная ванная', href: '/studio?template=primary-bath' }
+			]
+		}
+	};
+
 		let activeCampaign = $state<string>('default');
 		let hero = $derived(HERO_VARIANTS[activeCampaign] ?? HERO_VARIANTS.default);
+		let locale = $state<'en' | 'ru'>('en');
+		let displayHero = $derived(locale === 'ru' ? RUSSIAN_HERO.default : hero);
 		let heroPreviewMode = $state<'split' | 'blueprint'>('split');
 
 		let checkoutBusyTier = $state<string | null>(null);
 		let checkoutError = $state('');
 
 		onMount(() => {
+			const storedLocale = window.localStorage.getItem('truedraft-locale');
+			if (storedLocale === 'ru' || storedLocale === 'en') locale = storedLocale;
+			const handleLocaleChange = (event: Event) => {
+				const next = (event as CustomEvent<'en' | 'ru'>).detail;
+				if (next === 'ru' || next === 'en') locale = next;
+			};
+			window.addEventListener('truedraft-locale-change', handleLocaleChange);
 			const params = new URLSearchParams(window.location.search);
 			const urlCampaign = params.get('utm_campaign')?.trim().toLowerCase();
 			const attr = captureAttribution();
@@ -124,6 +152,7 @@
 		trackEvent('landing_view', {
 			meta: activeCampaign !== 'default' ? { heroVariant: activeCampaign } : undefined
 		});
+		return () => window.removeEventListener('truedraft-locale-change', handleLocaleChange);
 	});
 
 	async function buyDirect(tier: 'single' | 'pro' | 'studio', priceUsd: number) {
@@ -338,17 +367,17 @@
 		<div class="td-container hero-grid">
 			<div class="hero-copy">
 				<h1>
-					{#each hero.headlineLines as line, idx}
+					{#each displayHero.headlineLines as line, idx}
 						{#if idx > 0}<br />{/if}{line}
 					{/each}
 				</h1>
 				<p class="hero-sub">
-					{hero.subcopy}
+					{displayHero.subcopy}
 				</p>
 
 				<div class="hero-actions">
-					<a href={hero.primaryHref} class="btn btn-primary btn-lg">{hero.primaryLabel}</a>
-					<a href={hero.secondaryHref} class="btn btn-lg">{hero.secondaryLabel}</a>
+					<a href={displayHero.primaryHref} class="btn btn-primary btn-lg">{displayHero.primaryLabel}</a>
+					<a href={displayHero.secondaryHref} class="btn btn-lg">{displayHero.secondaryLabel}</a>
 				</div>
 
 				<div class="hero-proof">
@@ -363,7 +392,7 @@
 
 				<div class="quick-links">
 					<span class="quick-label mono">Try instant demo:</span>
-					{#each hero.quickLinks as link}
+					{#each displayHero.quickLinks as link}
 						<a href={link.href}>{link.label}</a>
 					{/each}
 				</div>

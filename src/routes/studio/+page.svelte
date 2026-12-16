@@ -66,6 +66,8 @@
 		let renamingLevelId = $state<string | null>(null);
 		let renameLevelDraft = $state('');
 		let savingCloud = $state(false);
+	let locale = $state<'en' | 'ru'>('ru');
+	const tr = (en: string, ru: string): string => (locale === 'ru' ? ru : en);
 
 	// Component refs
 		let canvas2dRef = $state<Canvas2D | null>(null);
@@ -116,30 +118,30 @@
 	];
 
 	const FLOOR_MATERIALS: Array<{ value: FloorMaterial; label: string }> = [
-		{ value: 'hardwood', label: 'Hardwood' },
-		{ value: 'tile', label: 'Tile' },
-		{ value: 'carpet', label: 'Carpet' },
-		{ value: 'concrete', label: 'Concrete' },
-		{ value: 'stone', label: 'Stone' },
-		{ value: 'grass', label: 'Outdoor / Grass' }
+		{ value: 'hardwood', label: 'Паркет' },
+		{ value: 'tile', label: 'Плитка' },
+		{ value: 'carpet', label: 'Ковролин' },
+		{ value: 'concrete', label: 'Бетон' },
+		{ value: 'stone', label: 'Камень' },
+		{ value: 'grass', label: 'Улица / газон' }
 	];
 
 	const WALL_MATERIALS: Array<{ value: WallMaterial; label: string }> = [
-		{ value: 'drywall', label: 'Drywall' },
-		{ value: 'brick', label: 'Brick' },
-		{ value: 'concrete', label: 'Concrete' },
-		{ value: 'wood', label: 'Wood' }
+		{ value: 'drywall', label: 'Гипсокартон' },
+		{ value: 'brick', label: 'Кирпич' },
+		{ value: 'concrete', label: 'Бетон' },
+		{ value: 'wood', label: 'Дерево' }
 	];
 
 	const LAYER_LIST: Array<{ id: LayerId; label: string; code: string }> = [
-		{ id: 'walls', label: 'Walls', code: 'A-WALL' },
-		{ id: 'openings', label: 'Doors & Windows', code: 'A-DOOR' },
-		{ id: 'fixtures', label: 'Fixtures & Furniture', code: 'A-FURN' },
-		{ id: 'dimensions', label: 'Dimensions', code: 'A-DIMS' },
-		{ id: 'rooms', label: 'Room Labels & Areas', code: 'A-AREA' },
-		{ id: 'annotations', label: 'Text Annotations', code: 'A-ANNO' },
-		{ id: 'grid', label: 'Drafting Grid', code: 'GRID' },
-		{ id: 'underlay', label: 'Trace Underlay', code: 'XREF' }
+		{ id: 'walls', label: 'Стены', code: 'A-WALL' },
+		{ id: 'openings', label: 'Двери и окна', code: 'A-DOOR' },
+		{ id: 'fixtures', label: 'Мебель и оборудование', code: 'A-FURN' },
+		{ id: 'dimensions', label: 'Размеры', code: 'A-DIMS' },
+		{ id: 'rooms', label: 'Названия и площади комнат', code: 'A-AREA' },
+		{ id: 'annotations', label: 'Текстовые пометки', code: 'A-ANNO' },
+		{ id: 'grid', label: 'Чертёжная сетка', code: 'GRID' },
+		{ id: 'underlay', label: 'Подложка для обводки', code: 'XREF' }
 	];
 
 	const SCALE_OPTIONS: ArchitecturalScale[] = [
@@ -456,6 +458,16 @@
 
 	onMount(async () => {
 		mounted = true;
+		const storedLocale = window.localStorage.getItem('truedraft-locale');
+		if (storedLocale === 'en' || storedLocale === 'ru') locale = storedLocale;
+		document.documentElement.lang = locale;
+		window.addEventListener('truedraft-locale-change', (event) => {
+			const next = (event as CustomEvent<'en' | 'ru'>).detail;
+			if (next === 'en' || next === 'ru') {
+				locale = next;
+				document.documentElement.lang = next;
+			}
+		});
 		trackEvent('studio_open');
 
 		const url = new URL(window.location.href);
@@ -1014,7 +1026,7 @@
 								aria-expanded={plansMenuOpen}
 								onclick={() => (plansMenuOpen = !plansMenuOpen)}
 							>
-								<span>Templates</span>
+								<span>{tr('Templates', 'Шаблоны')}</span>
 								<svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
 								<path d="M2.5 4.25L6 7.75L9.5 4.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" />
 							</svg>
@@ -1027,10 +1039,10 @@
 								onclick={() => (plansMenuOpen = false)}
 							></div>
 							<div class="plans-popover" role="menu" aria-label="New plan and templates">
-								<div class="plans-group-label">Start Your Own Plan</div>
+								<div class="plans-group-label">Создать свой план</div>
 								<button type="button" class="plans-item strong" role="menuitem" onclick={startBlankPlan}>
-									<span>+ Blank Canvas</span>
-									<span class="plans-meta mono">Draw walls</span>
+									<span>+ Пустой лист</span>
+									<span class="plans-meta mono">Нарисовать стены</span>
 								</button>
 								<button
 									type="button"
@@ -1041,8 +1053,8 @@
 										quickRoomModalOpen = true;
 									}}
 								>
-									<span>Quick Room Wizard</span>
-									<span class="plans-meta mono">Enter W × L</span>
+									<span>Быстро создать комнату</span>
+									<span class="plans-meta mono">Введите Ш × Д</span>
 								</button>
 								<button
 									type="button"
@@ -1053,7 +1065,7 @@
 										traceModalOpen = true;
 									}}
 								>
-									<span>Trace Sketch or Photo</span>
+									<span>Обвести эскиз или фото</span>
 									<span class="plans-meta mono">AI CAD</span>
 								</button>
 								<button
@@ -1065,12 +1077,12 @@
 										dxfImportModalOpen = true;
 									}}
 								>
-									<span>Import AutoCAD .DXF</span>
+									<span>Импорт AutoCAD .DXF</span>
 									<span class="plans-meta mono">R12–2018</span>
 								</button>
 
 								<div class="plans-sep"></div>
-								<div class="plans-group-label">Starter Templates</div>
+								<div class="plans-group-label">Готовые шаблоны</div>
 								{#each STARTER_TEMPLATES as tpl}
 									<button
 										type="button"
@@ -1104,7 +1116,7 @@
 						class:active={store.viewMode === '2d'}
 						onclick={() => setViewMode('2d')}
 					>
-						<span class="hide-xs">2D Plan</span>
+										<span class="hide-xs">{tr('2D Plan', '2D-план')}</span>
 						<span class="show-xs">2D</span>
 					</button>
 					<button
@@ -1115,7 +1127,7 @@
 						class:active={store.viewMode === 'split'}
 						onclick={() => setViewMode('split')}
 					>
-						Split 2D+3D
+										2D + 3D
 					</button>
 					<button
 						type="button"
@@ -1124,7 +1136,7 @@
 						class:active={store.viewMode === '3d'}
 						onclick={() => setViewMode('3d')}
 					>
-						<span class="hide-xs">3D View</span>
+										<span class="hide-xs">3D-вид</span>
 						<span class="show-xs">3D</span>
 					</button>
 					<button
@@ -1134,8 +1146,8 @@
 						class:active={store.viewMode === 'blueprint'}
 						onclick={() => setViewMode('blueprint')}
 					>
-						<span class="hide-xs">Blueprint</span>
-						<span class="show-xs">Sheet</span>
+						<span class="hide-xs">{tr('Blueprint', 'Чертёж')}</span>
+										<span class="show-xs">Лист</span>
 					</button>
 				</div>
 			</div>
@@ -1198,10 +1210,10 @@
 			<div class="divider hide-md"></div>
 
 			<button type="button" class="tb-btn hide-sm" onclick={() => (traceModalOpen = true)}>
-				Trace Sketch
+				{tr('Trace Sketch', 'Обвести эскиз')}
 			</button>
 			<button type="button" class="tb-btn hide-md" onclick={() => (quickRoomModalOpen = true)}>
-				Quick Room
+				{tr('Quick Room', 'Быстрая комната')}
 			</button>
 			<button
 				type="button"
@@ -1209,7 +1221,7 @@
 				disabled={savingCloud}
 				onclick={handleSaveProject}
 			>
-				{savingCloud ? 'Saving…' : 'Save'}
+				{savingCloud ? 'Сохранение…' : 'Сохранить'}
 			</button>
 
 				<button
@@ -1217,8 +1229,8 @@
 					class="tb-btn tb-primary"
 					onclick={() => (exportModalOpen = true)}
 				>
-						<span class="hide-xs">{store.license.licensed ? 'Download Files' : 'Export PDF / DXF / 3D'}</span>
-						<span class="show-xs">Export</span>
+						<span class="hide-xs">{store.license.licensed ? tr('Download Files', 'Скачать файлы') : tr('Export PDF / DXF / 3D', 'Экспорт PDF / DXF / 3D')}</span>
+						<span class="show-xs">Экспорт</span>
 				</button>
 
 			<button
@@ -1242,7 +1254,7 @@
 				class="mob-act-btn"
 				onclick={() => (plansMenuOpen = !plansMenuOpen)}
 			>
-				Templates
+				Шаблоны
 			</button>
 			<button
 				type="button"
@@ -1250,28 +1262,28 @@
 				disabled={!store.canUndo}
 				onclick={() => store.undo()}
 			>
-				Undo
+				Отменить
 			</button>
 		<button
 			type="button"
 			class="mob-act-btn"
 			onclick={() => (traceModalOpen = true)}
 		>
-			Trace Sketch
+			{tr('Trace Sketch', 'Обвести эскиз')}
 		</button>
 		<button
 			type="button"
 			class="mob-act-btn"
 			onclick={() => (quickRoomModalOpen = true)}
 		>
-			Quick Room
+			{tr('Quick Room', 'Быстрая комната')}
 		</button>
 		<button
 			type="button"
 			class="mob-act-btn"
 			onclick={() => canvas2dRef?.fitToPlan()}
 		>
-			Fit
+			{tr('Fit', 'Вписать')}
 		</button>
 	</div>
 
@@ -1313,7 +1325,7 @@
 					<svg width="18" height="18" viewBox="0 0 18 18" fill="none">
 						<path d="M4 2.5L13.5 9.2L9.2 10.2L11.2 14.8L9.2 15.6L7.2 11L4 13.8V2.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
 					</svg>
-					<span>Select</span>
+									<span>{tr('Select', 'Выбор')}</span>
 					<kbd class="mono">V</kbd>
 				</button>
 
@@ -1329,7 +1341,7 @@
 						<circle cx="3" cy="13.5" r="1.8" fill="currentColor" />
 						<circle cx="15" cy="4.5" r="1.8" fill="currentColor" />
 					</svg>
-					<span>Wall</span>
+					<span>{tr('Wall', 'Стена')}</span>
 					<kbd class="mono">W</kbd>
 				</button>
 
@@ -1344,7 +1356,7 @@
 						<rect x="3" y="4" width="12" height="10" stroke="currentColor" stroke-width="1.8" />
 						<path d="M3 9H7" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 1.5" />
 					</svg>
-					<span>Room</span>
+					<span>{tr('Room', 'Комната')}</span>
 					<kbd class="mono">B</kbd>
 				</button>
 
@@ -1360,7 +1372,7 @@
 						<path d="M4.5 14H14.5" stroke="currentColor" stroke-width="1.3" />
 						<path d="M5.5 4C10.5 4 14 7.8 14 14" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 1.5" />
 					</svg>
-					<span>Door</span>
+					<span>{tr('Door', 'Дверь')}</span>
 					<kbd class="mono">D</kbd>
 				</button>
 
@@ -1375,7 +1387,7 @@
 						<rect x="2.5" y="6" width="13" height="6" stroke="currentColor" stroke-width="1.5" />
 						<path d="M2.5 9H15.5M9 6V12" stroke="currentColor" stroke-width="1.3" />
 					</svg>
-					<span>Window</span>
+					<span>{tr('Window', 'Окно')}</span>
 					<kbd class="mono">N</kbd>
 				</button>
 
@@ -1390,7 +1402,7 @@
 						<rect x="3" y="4.5" width="12" height="9" rx="1" stroke="currentColor" stroke-width="1.4" />
 						<path d="M3 8.5H15M6 4.5V8.5M12 4.5V8.5" stroke="currentColor" stroke-width="1.2" />
 					</svg>
-					<span>Fixtures</span>
+					<span>{tr('Fixtures', 'Мебель')}</span>
 				</button>
 
 				<button
@@ -1404,7 +1416,7 @@
 						<path d="M3 12V6M15 12V6M3 9H15" stroke="currentColor" stroke-width="1.4" />
 						<path d="M5.2 7L3 9L5.2 11M12.8 7L15 9L12.8 11" stroke="currentColor" stroke-width="1.3" />
 					</svg>
-					<span>Dim</span>
+					<span>{tr('Dim', 'Размер')}</span>
 					<kbd class="mono">M</kbd>
 				</button>
 
@@ -1418,7 +1430,7 @@
 					<svg width="18" height="18" viewBox="0 0 18 18" fill="none">
 						<path d="M4 4.5H14M9 4.5V14M6.5 14H11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" />
 					</svg>
-					<span>Text</span>
+					<span>{tr('Text', 'Текст')}</span>
 					<kbd class="mono">T</kbd>
 				</button>
 
@@ -1433,7 +1445,7 @@
 						<rect x="2.5" y="6.5" width="13" height="5" stroke="currentColor" stroke-width="1.4" />
 						<path d="M5.5 6.5V9M8.5 6.5V10M11.5 6.5V9" stroke="currentColor" stroke-width="1.3" />
 					</svg>
-					<span>Scale</span>
+					<span>{tr('Scale', 'Масштаб')}</span>
 				</button>
 
 				<button
@@ -1446,7 +1458,7 @@
 					<svg width="18" height="18" viewBox="0 0 18 18" fill="none">
 						<path d="M9 2.5V15.5M2.5 9H15.5M9 2.5L7 4.5M9 2.5L11 4.5M9 15.5L7 13.5M9 15.5L11 13.5M2.5 9L4.5 7M2.5 9L4.5 11M15.5 9L13.5 7M15.5 9L13.5 11" stroke="currentColor" stroke-width="1.3" stroke-linecap="square" />
 					</svg>
-					<span>Pan</span>
+					<span>{tr('Pan', 'Перемещение')}</span>
 					<kbd class="mono">H</kbd>
 				</button>
 			</div>
@@ -1553,8 +1565,8 @@
 								class="level-menu-item"
 								onclick={() => handleAddFloor({ position: 'above', copyExteriorWalls: true })}
 							>
-								<span>Add Floor Above</span>
-								<span class="level-menu-meta mono">Copy exterior walls</span>
+								<span>{tr('Add Floor Above', 'Добавить этаж выше')}</span>
+								<span class="level-menu-meta mono">Копировать наружные стены</span>
 							</button>
 							<button
 								type="button"
@@ -1562,8 +1574,8 @@
 								class="level-menu-item"
 								onclick={() => handleAddFloor({ position: 'above', copyExteriorWalls: false })}
 							>
-								<span>Add Blank Floor Above</span>
-								<span class="level-menu-meta mono">Empty</span>
+								<span>{tr('Add Blank Floor Above', 'Добавить пустой этаж выше')}</span>
+								<span class="level-menu-meta mono">Пустой</span>
 							</button>
 							<button
 								type="button"
@@ -1571,8 +1583,8 @@
 								class="level-menu-item"
 								onclick={() => handleAddFloor({ position: 'below', copyExteriorWalls: true })}
 							>
-								<span>Add Basement Below</span>
-								<span class="level-menu-meta mono">Copy exterior walls</span>
+								<span>{tr('Add Basement Below', 'Добавить подвал ниже')}</span>
+								<span class="level-menu-meta mono">Копировать наружные стены</span>
 							</button>
 						</div>
 					{/if}
@@ -1777,10 +1789,10 @@
 			<!-- Bottom Status Bar (28px) -->
 			<footer class="statusbar">
 				<div class="status-stats mono">
-					<span>Net Area: <strong>{formatArea(store.computed.takeoff.totalNetAreaSqM, store.plan.units)}</strong></span>
-					<span>Rooms: <strong>{store.computed.rooms.length}</strong></span>
-					<span>Walls: <strong>{store.plan.walls.length}</strong></span>
-					<span>Doors/Win: <strong>{store.computed.takeoff.doorCount}/{store.computed.takeoff.windowCount}</strong></span>
+						<span>{tr('Area:', 'Площадь:')} <strong>{formatArea(store.computed.takeoff.totalNetAreaSqM, store.plan.units)}</strong></span>
+						<span>{tr('Rooms:', 'Комнаты:')} <strong>{store.computed.rooms.length}</strong></span>
+						<span>{tr('Walls:', 'Стены:')} <strong>{store.plan.walls.length}</strong></span>
+						<span>{tr('Doors/Windows:', 'Двери/окна:')} <strong>{store.computed.takeoff.doorCount}/{store.computed.takeoff.windowCount}</strong></span>
 				</div>
 
 					<div class="status-hint hide-md">{toolHint}</div>
@@ -1797,7 +1809,7 @@
 						{/if}
 						<div class="status-zoom">
 							<button type="button" onclick={() => canvas2dRef?.zoomBy(0.82)} title="Zoom Out">−</button>
-							<button type="button" onclick={() => canvas2dRef?.fitToPlan()} title="Fit Plan">Fit</button>
+							<button type="button" onclick={() => canvas2dRef?.fitToPlan()} title={tr('Fit Plan', 'Вписать план')}>{tr('Fit', 'Вписать')}</button>
 							<button type="button" onclick={() => canvas2dRef?.zoomBy(1.22)} title="Zoom In">+</button>
 						</div>
 					</div>
@@ -1814,7 +1826,7 @@
 					class:active={inspectorTab === 'inspect'}
 					onclick={() => (inspectorTab = 'inspect')}
 				>
-					Inspect
+						{tr('Inspect', 'Проверка')}
 				</button>
 				<button
 					type="button"
@@ -1823,7 +1835,7 @@
 					class:active={inspectorTab === 'walls'}
 					onclick={() => (inspectorTab = 'walls')}
 				>
-					Walls
+						{tr('Walls', 'Стены')}
 				</button>
 				<button
 					type="button"
@@ -1832,7 +1844,7 @@
 					class:active={inspectorTab === 'library'}
 					onclick={() => (inspectorTab = 'library')}
 				>
-					Library
+						{tr('Library', 'Библиотека')}
 				</button>
 				<button
 					type="button"
@@ -1841,7 +1853,7 @@
 					class:active={inspectorTab === 'takeoff'}
 					onclick={() => (inspectorTab = 'takeoff')}
 				>
-					Takeoff
+						{tr('Takeoff', 'Смета')}
 				</button>
 				<button
 					type="button"
@@ -1850,7 +1862,7 @@
 					class:active={inspectorTab === 'layers'}
 					onclick={() => (inspectorTab = 'layers')}
 				>
-					Layers
+						{tr('Layers', 'Слои')}
 				</button>
 			</div>
 
@@ -2417,21 +2429,21 @@
 							<!-- Quick Start Strip for First-Time Visitors -->
 							<div class="insp-section quickstart-section">
 								<div class="insp-head">
-									<h3>Your Plan</h3>
-									<span class="mono id-chip">FREE DRAFT</span>
+									<h3>{tr('Your Plan', 'Ваш план')}</h3>
+					<span class="mono id-chip">{tr('FREE DRAFT', 'БЕСПЛАТНЫЙ ЧЕРНОВИК')}</span>
 								</div>
 									<div class="quickstart-grid">
 										<button type="button" class="qs-btn" onclick={startBlankPlan}>
-											Blank Canvas
+											{tr('Blank Canvas', 'Пустой лист')}
 										</button>
 										<button type="button" class="qs-btn" onclick={() => (quickRoomModalOpen = true)}>
-											Quick Room
+											{tr('Quick Room', 'Быстрая комната')}
 										</button>
 										<button type="button" class="qs-btn" onclick={() => (inspectorTab = 'library')}>
-											Add Furniture
+											{tr('Add Furniture', 'Добавить мебель')}
 										</button>
 										<button type="button" class="qs-btn" onclick={() => (traceModalOpen = true)}>
-											Trace Sketch
+											{tr('Trace Sketch', 'Обвести эскиз')}
 										</button>
 									</div>
 									<button
@@ -2439,19 +2451,19 @@
 										class="btn btn-primary btn-sm full-w qs-download-btn"
 										onclick={() => (exportModalOpen = true)}
 									>
-										{store.license.licensed ? 'Download Blueprint & CAD Files' : 'Export Clean PDF / DXF / STL (from $9)'}
+						{store.license.licensed ? 'Скачать чертёж и CAD-файлы' : 'Экспорт PDF / DXF / STL (от $9)'}
 									</button>
 								</div>
 
 							<!-- Project Title Block & Underlay Controls -->
 							<div class="insp-section">
 							<div class="insp-head">
-								<h3>Title Block &amp; Sheet</h3>
+								<h3>{tr('Title Block & Sheet', 'Основная надпись и лист')}</h3>
 								<span class="mono id-chip">{store.plan.projectMeta.sheetNumber || 'A1.0'}</span>
 							</div>
 
 							<label class="insp-field">
-								<span>Project Address</span>
+								<span>{tr('Project Address', 'Адрес проекта')}</span>
 								<input
 									type="text"
 									value={store.plan.projectMeta.address}
@@ -2462,7 +2474,7 @@
 
 							<div class="insp-row-2">
 								<label class="insp-field">
-									<span>Client Name</span>
+									<span>{tr('Client Name', 'Имя клиента')}</span>
 									<input
 										type="text"
 										value={store.plan.projectMeta.clientName}
@@ -2471,7 +2483,7 @@
 									/>
 								</label>
 								<label class="insp-field">
-									<span>Drawn By</span>
+									<span>{tr('Drawn By', 'Автор чертежа')}</span>
 									<input
 										type="text"
 										value={store.plan.projectMeta.drawnBy}
@@ -2482,7 +2494,7 @@
 							</div>
 
 							<label class="insp-field">
-								<span>Firm / Studio</span>
+								<span>{tr('Firm / Studio', 'Компания / студия')}</span>
 								<input
 									type="text"
 									value={store.plan.projectMeta.firmName}
@@ -2493,7 +2505,7 @@
 
 							<div class="insp-row-2">
 								<label class="insp-field">
-									<span>Scale</span>
+									<span>{tr('Scale', 'Масштаб')}</span>
 									<select
 										value={store.plan.scale}
 										onchange={(e) =>
@@ -2505,7 +2517,7 @@
 									</select>
 								</label>
 								<label class="insp-field">
-									<span>Sheet Size</span>
+									<span>{tr('Sheet Size', 'Размер листа')}</span>
 									<select
 										value={store.plan.sheetSize}
 										onchange={(e) =>
@@ -2519,7 +2531,7 @@
 							</div>
 
 							<label class="insp-field">
-								<span>North Arrow ({store.plan.projectMeta.northAngleDeg}°)</span>
+								<span>{tr('North Arrow', 'Северная стрелка')} ({store.plan.projectMeta.northAngleDeg}°)</span>
 								<input
 									type="range"
 									min="0"
@@ -2534,7 +2546,7 @@
 
 						<div class="insp-section">
 							<div class="insp-head">
-								<h3>Underlay Image</h3>
+								<h3>{tr('Underlay Image', 'Изображение-подложка')}</h3>
 								<span class="mono id-chip">XREF</span>
 							</div>
 
@@ -2580,14 +2592,14 @@
 								</button>
 							{:else}
 								<p class="insp-muted">
-									Import a sketch, blueprint photo, or listing floor plan to trace directly to scale.
+									{tr('Import a sketch, blueprint photo, or listing floor plan to trace directly to scale.', 'Импортируйте эскиз, фото чертежа или план из объявления для обводки в масштабе.')}
 								</p>
 								<button
 									type="button"
 									class="btn btn-sm full-w"
 									onclick={() => (traceModalOpen = true)}
 								>
-									Upload / Trace Sketch
+									{tr('Upload / Trace Sketch', 'Загрузить / обвести эскиз')}
 								</button>
 							{/if}
 						</div>
