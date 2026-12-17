@@ -742,7 +742,8 @@ export function detectRooms(walls: Wall[], overrides: RoomOverride[]): DetectedR
 			perimeterM: face.perimeterM,
 			centroid: face.centroid,
 			floorMaterial,
-			fillColor
+			fillColor,
+			...(ov?.floorOffsetM !== undefined ? { floorOffsetM: ov.floorOffsetM } : {})
 		};
 	});
 }

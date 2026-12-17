@@ -42,6 +42,8 @@ export interface Point2D {
 }
 
 export interface Wall {
+	/** Base below the floor level, in meters. Height still locates the wall top. */
+	baseOffsetM?: number;
 	id: string;
 	x1: number;
 	y1: number;
@@ -84,6 +86,10 @@ export interface Opening {
 	/** 1 = swings to left normal of wall vector, -1 = swings to right normal */
 	swingSide: 1 | -1;
 	tag?: string; // e.g. D1, W1
+	/** Signed horizontal run from the threshold along the wall normal, in meters. */
+	rampRunM?: number;
+	/** Signed run of steps from a raised doorway sill down to the wall base. */
+	stepsRunM?: number;
 }
 
 export interface Fixture {
@@ -101,6 +107,7 @@ export interface Fixture {
 }
 
 export interface RoomOverride {
+	floorOffsetM?: number;
 	/** Stable key derived from rounded centroid or user room id */
 	centroidKey: string;
 	/** Point inside the room to survive slight wall shifts */
@@ -155,6 +162,7 @@ export interface ProjectMetadata {
 }
 
 export interface FloorLevel {
+	isSite?: boolean;
 	id: string;
 	name: string;
 	elevationM: number;
@@ -195,6 +203,7 @@ export interface FloorPlan {
 }
 
 export interface DetectedRoom {
+	floorOffsetM?: number;
 	id: string;
 	centroidKey: string;
 	name: string;

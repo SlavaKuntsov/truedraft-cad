@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import * as THREE from 'three';
+	import { drivewayCorners } from '#lib/cad/driveway.js';
+	import { buildTerrain } from './terrain.js';
 		import type {
 			ComputedPlan,
 			FloorMaterial,
@@ -16,17 +18,22 @@
 
 		interface Props {
 			store: StudioStore;
+			locale?: string;
 			onOpenExportModal?: () => void;
 		}
 
-		let { store, onOpenExportModal }: Props = $props();
+		let showGround = $state(true);
+		let { store, locale, onOpenExportModal }: Props = $props();
 
 		type CameraMode = 'cutaway' | 'full' | 'walkthrough';
 		type StoryScope = 'all' | 'current';
 
 		let containerEl = $state<HTMLDivElement | null>(null);
 		let mode = $state<CameraMode>('cutaway');
-		let storyScope = $state<StoryScope>('all');
+		let storyScope = $state<StoryScope>(
+			untrack(() => store.activeLevel.elevationM < 0 ? 'current' : 'all')
+		);
+		let groundAvailable = $derived(storyScope === 'all' || store.activeLevel.elevationM >= 0);
 
 	let renderer: THREE.WebGLRenderer | null = null;
 	let scene: THREE.Scene | null = null;
@@ -151,7 +158,7 @@
 			const child = group.children[0];
 			group.remove(child);
 			child.traverse((obj) => {
-				if (obj instanceof THREE.Mesh) {
+				if (obj instanceof THREE.Mesh || obj instanceof THREE.GridHelper) {
 					obj.geometry.dispose();
 					if (Array.isArray(obj.material)) {
 						for (const m of obj.material) m.dispose();
@@ -266,7 +273,7 @@
 						metalness: 0.04
 					});
 					const mesh = new THREE.Mesh(geom, mat);
-					mesh.position.y = 0.01;
+					mesh.position.y = (room.floorOffsetM ?? 0) + 0.01;
 					mesh.receiveShadow = true;
 					levelGroup.add(mesh);
 				}
@@ -299,9 +306,10 @@
 			function rebuildScene(): void {
 				if (!planGroup) return;
 				disposeGroup(planGroup);
+				if (showGround && groundAvailable) planGroup.add(buildTerrain(storyScope === 'all' ? store.levels : []));
 
-				if (storyScope === 'all' && store.isMultiLevel) {
-					const entries = computeAllLevels(store.plan);
+				if (storyScope === 'all' && store.levels.some(l => !l.isSite)) {
+					const entries = computeAllLevels(store.plan).filter(entry => !entry.level.isSite);
 					for (let i = 0; i < entries.length; i++) {
 						const entry = entries[i];
 						const isTopmost = i === entries.length - 1;
@@ -309,7 +317,7 @@
 							yOffset: entry.level.elevationM,
 							cutaway: mode === 'cutaway' && isTopmost,
 							addUnderSlab: i > 0,
-							slabThicknessM: entry.level.slabThicknessM || DEFAULT_SLAB_THICKNESS_M
+							slabThicknessM: entry.level.slabThicknessM ?? DEFAULT_SLAB_THICKNESS_M
 						});
 					}
 				} else {
@@ -317,7 +325,7 @@
 					yOffset: 0,
 					cutaway: mode === 'cutaway',
 					addUnderSlab: false,
-					slabThicknessM: store.activeLevel.slabThicknessM || DEFAULT_SLAB_THICKNESS_M
+					slabThicknessM: store.activeLevel.slabThicknessM ?? DEFAULT_SLAB_THICKNESS_M
 				});
 			}
 		}
@@ -332,10 +340,11 @@
 		const len = wallLength(wall);
 		if (len < 0.02) return;
 		const ang = wallAngle(wall);
-		const wallH = isCutaway ? wall.height * 0.52 : wall.height;
+		const base = wall.baseOffsetM ?? 0;
+		const wallH = (isCutaway ? wall.height * 0.52 : wall.height) - base;
 
 		const wallGroup = new THREE.Group();
-		wallGroup.position.set(wall.x1, 0, wall.y1);
+		wallGroup.position.set(wall.x1, base, wall.y1);
 		wallGroup.rotation.y = -ang;
 
 		const wallColor = wall.exterior ? 0xe9ecef : 0xf4f5f7;
@@ -418,11 +427,29 @@
 			}
 
 			if (isDoorKind(op.kind)) {
-				const doorH = Math.max(0.1, topY - 0.01);
+				if (op.stepsRunM && sillY > 0) {
+					const direction = Math.sign(op.stepsRunM);
+					const tread = Math.abs(op.stepsRunM) / 2;
+					for (let i = 0; i < 2; i++) {
+						const rise = sillY * (2 - i) / 3;
+						const step = new THREE.Mesh(
+							new THREE.BoxGeometry(opW, rise, tread),
+							new THREE.MeshStandardMaterial({ color: '#A18C76', roughness: 0.9 })
+						);
+						step.position.set((s + e) / 2, rise / 2, direction * (wall.thickness / 2 + tread * (i + 0.5)));
+						step.receiveShadow = true;
+						wallGroup.add(step);
+					}
+				}
+				const doorH = topY - sillY - 0.01;
+				if (doorH <= 0) {
+					cursor = Math.max(cursor, e);
+					continue;
+				}
 				if (op.kind === 'door_single') {
 					const pivot = new THREE.Group();
 					const hingeX = op.swingDir === 1 ? s : e;
-					pivot.position.set(hingeX, 0, op.swingSide * (wall.thickness / 2));
+					pivot.position.set(hingeX, sillY, op.swingSide * (wall.thickness / 2));
 					// Swing ajar 32 degrees
 					pivot.rotation.y = op.swingDir * op.swingSide * (-0.56);
 					const leafGeom = new THREE.BoxGeometry(opW, doorH, 0.042);
@@ -435,7 +462,7 @@
 					const halfW = opW / 2 - 0.01;
 					for (const side of [-1, 1] as const) {
 						const pivot = new THREE.Group();
-						pivot.position.set(side === -1 ? s : e, 0, op.swingSide * (wall.thickness / 2));
+						pivot.position.set(side === -1 ? s : e, sillY, op.swingSide * (wall.thickness / 2));
 						pivot.rotation.y = -side * op.swingSide * (-0.52);
 						const leaf = new THREE.Mesh(
 							new THREE.BoxGeometry(halfW, doorH, 0.04),
@@ -451,12 +478,12 @@
 						new THREE.BoxGeometry(opW * 0.54, doorH, 0.03),
 						glassMat.clone()
 					);
-					p1.position.set(s + opW * 0.27, doorH / 2, -0.02);
+					p1.position.set(s + opW * 0.27, sillY + doorH / 2, -0.02);
 					const p2 = new THREE.Mesh(
 						new THREE.BoxGeometry(opW * 0.54, doorH, 0.03),
 						glassMat.clone()
 					);
-					p2.position.set(e - opW * 0.27, doorH / 2, 0.02);
+					p2.position.set(e - opW * 0.27, sillY + doorH / 2, 0.02);
 					wallGroup.add(p1, p2);
 				}
 			} else {
@@ -699,12 +726,43 @@
 				break;
 			}
 			case 'stairs': {
-				const maxStairH = isCutaway ? Math.min(h, 1.32) : Math.min(h, 2.6);
+				if (fx.symbolId === 'stairs_u_turn') {
+					const landing = d * 0.34;
+					const tread = (d - landing) / 7;
+					box(w, h / 2, landing, 0, h / 4, (landing - d) / 2, '#C4A484');
+					for (let i = 0; i < 7; i++) {
+						const z = d / 2 - (i + 0.5) * tread;
+						const low = h * (i + 1) / 16;
+						const high = h * (16 - i) / 16;
+						box(w / 2, low, tread, -w / 4, low / 2, z, '#C4A484');
+						box(w / 2, high, tread, w / 4, high / 2, z, '#C4A484');
+					}
+					break;
+				}
+				if (fx.symbolId === 'stairs_l_turn') {
+					const runW = w * 0.48;
+					const runD = d * 0.44;
+					const x = (runW - w) / 2;
+					const z = (runD - d) / 2;
+					const stepD = (d - runD) / 6;
+					const stepW = (w - runW) / 5;
+					box(runW, h * 7 / 12, runD, x, h * 7 / 24, z, '#C4A484');
+					for (let i = 0; i < 6; i++) {
+						const rise = h * (i + 1) / 12;
+						box(runW, rise, stepD, x, rise / 2, d / 2 - (i + 0.5) * stepD, '#C4A484');
+					}
+					for (let i = 0; i < 5; i++) {
+						const rise = h * (12 - i) / 12;
+						box(stepW, rise, runD, w / 2 - (i + 0.5) * stepW, rise / 2, z, '#C4A484');
+					}
+					break;
+				}
+				const maxStairH = fx.symbolId === 'stairs_straight' ? h : Math.min(h, isCutaway ? 1.32 : 2.6);
 				const steps = Math.max(6, Math.min(14, Math.round(d / 0.28)));
 				const stepD = d / steps;
 				const stepH = maxStairH / steps;
 				for (let i = 0; i < steps; i++) {
-					const sh = stepH * (i + 1);
+					const sh = stepH * (fx.symbolId === 'stairs_straight' ? steps - i : i + 1);
 					box(w, sh, stepD - 0.01, 0, sh / 2, -d / 2 + stepD * (i + 0.5), '#C4A484');
 				}
 				break;
@@ -780,7 +838,9 @@
 			let maxZ = store.computed.bounds.maxY;
 			let centerY = 0.5;
 			let stackedHeight = 0;
-			if (storyScope === 'all' && store.isMultiLevel) {
+			let drivewayAngle: number | undefined;
+			const inspectingBasement = storyScope === 'current' && store.activeLevel.elevationM < 0;
+			if (storyScope === 'all') {
 				let minElev = Infinity;
 				let maxTop = -Infinity;
 				let uMinX = Infinity;
@@ -788,8 +848,23 @@
 				let uMinZ = Infinity;
 				let uMaxZ = -Infinity;
 				for (const lvl of store.levels) {
+					if (lvl.isSite) continue;
 					minElev = Math.min(minElev, lvl.elevationM);
 					maxTop = Math.max(maxTop, lvl.elevationM + lvl.ceilingHeightM);
+					for (const op of lvl.openings) {
+						if (!op.rampRunM) continue;
+						const wall = lvl.walls.find(w => w.id === op.wallId);
+						if (!wall) continue;
+						const corners = drivewayCorners(wall, op, lvl.elevationM);
+						if (!corners) continue;
+						drivewayAngle ??= Math.atan2(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
+						for (const p of corners) {
+							uMinX = Math.min(uMinX, p.x);
+							uMaxX = Math.max(uMaxX, p.x);
+							uMinZ = Math.min(uMinZ, p.y);
+							uMaxZ = Math.max(uMaxZ, p.y);
+						}
+					}
 					for (const w of lvl.walls) {
 						uMinX = Math.min(uMinX, w.x1, w.x2);
 						uMaxX = Math.max(uMaxX, w.x1, w.x2);
@@ -814,8 +889,8 @@
 			const cz = (minZ + maxZ) / 2;
 			const span = Math.max(6, Math.hypot(bw, bd, stackedHeight * 1.2));
 			targetCenter.set(cx, centerY, cz);
-			targetTheta = Math.PI * 0.25;
-			targetPhi = Math.PI * 0.3;
+			targetTheta = drivewayAngle === undefined ? Math.PI * 0.25 : drivewayAngle + Math.PI / 6;
+			targetPhi = Math.PI * (inspectingBasement ? 0.2 : drivewayAngle === undefined ? 0.3 : 0.36);
 			targetRadius = span * 1.15;
 		}
 
@@ -830,7 +905,7 @@
 			if (storyScope === next) return;
 			storyScope = next;
 			if (mode === 'walkthrough') {
-				const baseElev = next === 'all' && store.isMultiLevel ? store.activeLevel.elevationM : 0;
+				const baseElev = next === 'all' ? store.activeLevel.elevationM : 0;
 				walkPos.y = baseElev + 1.68;
 			} else {
 				fitCameraToPlan();
@@ -842,7 +917,7 @@
 			if (next === 'walkthrough') {
 				const firstRoom = store.computed.rooms[0];
 				const b = store.computed.bounds;
-				const baseElev = storyScope === 'all' && store.isMultiLevel ? store.activeLevel.elevationM : 0;
+				const baseElev = storyScope === 'all' ? store.activeLevel.elevationM : 0;
 				walkPos.set(
 					firstRoom ? firstRoom.centroid.x : b.centerX,
 					baseElev + 1.68,
@@ -1022,20 +1097,6 @@
 		fill.position.set(-14, 12, -16);
 		scene.add(fill);
 
-		// Ground plane & subtle architectural grid
-		const ground = new THREE.Mesh(
-			new THREE.PlaneGeometry(160, 160),
-			new THREE.MeshStandardMaterial({ color: '#E4E7EC', roughness: 0.95 })
-		);
-		ground.rotation.x = -Math.PI / 2;
-		ground.position.y = -0.005;
-		ground.receiveShadow = true;
-		scene.add(ground);
-
-		const grid = new THREE.GridHelper(80, 80, 0xcbd2dc, 0xd8dde4);
-		grid.position.y = 0.001;
-		scene.add(grid);
-
 		planGroup = new THREE.Group();
 		scene.add(planGroup);
 
@@ -1131,7 +1192,7 @@
 			void [_p, _c, _m, _s];
 			rebuildScene();
 			if (mode === 'walkthrough') {
-				const baseElev = storyScope === 'all' && store.isMultiLevel ? store.activeLevel.elevationM : 0;
+				const baseElev = storyScope === 'all' ? store.activeLevel.elevationM : 0;
 				walkPos.y = baseElev + 1.68;
 			}
 		});
@@ -1184,7 +1245,7 @@
 						class:active={storyScope === 'all'}
 						onclick={() => setStoryScope('all')}
 					>
-						All Floors ({store.levels.length})
+						All Floors ({store.levels.filter(l => !l.isSite).length})
 					</button>
 					<button
 						type="button"
@@ -1195,6 +1256,11 @@
 					</button>
 				</div>
 			{/if}
+		{#if groundAvailable}
+		<button type="button" class="reset-btn" aria-pressed={showGround} onclick={() => (showGround = !showGround)}>
+			{locale === 'ru' ? (showGround ? 'Скрыть землю' : 'Показать землю') : (showGround ? 'Hide ground' : 'Show ground')}
+		</button>
+		{/if}
 		<button type="button" class="reset-btn" onclick={resetIsoView} title="Reset isometric camera">
 			Iso Reset
 		</button>
@@ -1235,6 +1301,7 @@
 		position: absolute;
 		top: 12px;
 		right: 12px;
+		max-width: calc(100% - 24px);
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;

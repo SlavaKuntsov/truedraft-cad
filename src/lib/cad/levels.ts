@@ -150,7 +150,7 @@ export function getBelowLevel(plan: FloorPlan): FloorLevel | null {
 	const active = getActiveLevel(plan);
 	const idx = levels.findIndex((l) => l.id === active.id);
 	if (idx <= 0) return null;
-	return levels[idx - 1];
+	return levels.slice(0, idx).reverse().find(level => !level.isSite) ?? null;
 }
 
 /**
@@ -195,11 +195,13 @@ export function addFloorLevel(
 		return plan;
 	}
 
-	const refLevel = opts.position === 'above' ? existing[existing.length - 1] : existing[0];
+	const floors = existing.filter((level) => !level.isSite);
+	const refs = floors.length ? floors : existing;
+	const refLevel = opts.position === 'above' ? refs[refs.length - 1] : refs[0];
 	const elevationM =
 		opts.position === 'above'
-			? roundElev(refLevel.elevationM + refLevel.ceilingHeightM + refLevel.slabThicknessM)
-			: roundElev(refLevel.elevationM - (DEFAULT_CEILING_HEIGHT_M + DEFAULT_SLAB_THICKNESS_M));
+			? roundElev(refLevel.elevationM + refLevel.ceilingHeightM + DEFAULT_SLAB_THICKNESS_M)
+			: roundElev(refLevel.elevationM - (DEFAULT_CEILING_HEIGHT_M + refLevel.slabThicknessM));
 
 	const newId = makeUniqueLevelId(existing);
 	const trimmedName = opts.name?.trim().slice(0, 40);
@@ -214,6 +216,7 @@ export function addFloorLevel(
 			if (!w.exterior) continue;
 			walls.push({
 				...w,
+				height: DEFAULT_CEILING_HEIGHT_M,
 				id: makeUniqueItemId(w.id, newId, usedWallIds)
 			});
 		}
@@ -364,6 +367,7 @@ export function computeCombinedBuildingTakeoff(
 	const levels: LevelSummaryRow[] = [];
 
 	for (const { level, computed } of entries) {
+		if (level.isSite) continue;
 		const tk = computed.takeoff;
 		floorAreaSqM += tk.totalNetAreaSqM;
 		grossAreaSqM += tk.totalGrossAreaSqM;
@@ -409,4 +413,26 @@ export function computeCombinedBuildingTakeoff(
 		fixtureCount,
 		levels
 	};
+}
+
+export type LevelSettings = Pick<FloorLevel, 'elevationM' | 'ceilingHeightM' | 'slabThicknessM' | 'isSite'>;
+
+export function updateLevelSettings(plan: FloorPlan, settings: LevelSettings): FloorPlan {
+	const { elevationM, ceilingHeightM, slabThicknessM } = settings;
+	if (![elevationM, ceilingHeightM, slabThicknessM].every(Number.isFinite) ||
+		Math.abs(elevationM) > 1000 || ceilingHeightM <= 0 || ceilingHeightM > 100 ||
+		slabThicknessM < 0 || slabThicknessM > 10) return plan;
+
+	const active = getActiveLevel(plan);
+	const walls = ceilingHeightM === active.ceilingHeightM ? plan.walls :
+		plan.walls.map((wall) => ({
+			...wall,
+			height: ceilingHeightM,
+			typeId: plan.wallTypes?.some(t => t.id === wall.typeId && t.height !== undefined &&
+				t.height !== ceilingHeightM) ? undefined : wall.typeId
+		}));
+	const levels = getPlanLevels(plan).map(level =>
+		level.id === active.id ? { ...level, ...settings, walls } : level
+	);
+	return syncPlanLevels({ ...plan, activeLevelId: active.id, levels, walls });
 }
