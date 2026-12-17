@@ -11,6 +11,7 @@
 		Wall
 	} from '#lib/cad/types.js';
 	import { formatArea, formatLength, parseLength } from '#lib/cad/units.js';
+	import { drivewayCorners } from '#lib/cad/driveway.js';
 	import { getSymbolById } from '#lib/cad/symbols.js';
 	import {
 		generateRoomBoxWalls,
@@ -216,16 +217,19 @@
 
 		// 1. Endpoint snap (highest priority)
 		if (store.snap.endpoint) {
+			const moving = dragState?.kind === 'wall_endpoint' ? dragState.linked : undefined;
+			const isMoving = (wallId: string, end: 'start' | 'end') =>
+				moving?.some((point) => point.wallId === wallId && point.end === end);
 			let bestDist = tolWorld;
 			let bestPt: Point2D | null = null;
 			for (const w of store.plan.walls) {
 				const d1 = Math.hypot(raw.x - w.x1, raw.y - w.y1);
-				if (d1 < bestDist) {
+				if (d1 < bestDist && !isMoving(w.id, 'start')) {
 					bestDist = d1;
 					bestPt = { x: w.x1, y: w.y1 };
 				}
 				const d2 = Math.hypot(raw.x - w.x2, raw.y - w.y2);
-				if (d2 < bestDist) {
+				if (d2 < bestDist && !isMoving(w.id, 'end')) {
 					bestDist = d2;
 					bestPt = { x: w.x2, y: w.y2 };
 				}
@@ -242,9 +246,10 @@
 			const alignTol = 7 / zoom;
 			for (const w of store.plan.walls) {
 				for (const ep of [
-					{ x: w.x1, y: w.y1 },
-					{ x: w.x2, y: w.y2 }
-				]) {
+					{ x: w.x1, y: w.y1, end: 'start' },
+					{ x: w.x2, y: w.y2, end: 'end' }
+				] as const) {
+					if (isMoving(w.id, ep.end)) continue;
 					if (alignX === null && Math.abs(raw.x - ep.x) < alignTol) {
 						alignX = ep.x;
 						alignXRef = ep;
@@ -292,7 +297,7 @@
 
 		// 3. Grid snap
 		if (store.snap.grid) {
-			const step = store.snap.gridStepM || 0.1524;
+			const step = store.gridSnapStepM;
 			if (guides.length === 0) {
 				x = Math.round(x / step) * step;
 				y = Math.round(y / step) * step;
@@ -500,6 +505,26 @@
 				drawGhostBelow(ctx, store.belowLevel, z);
 			}
 
+			if (layers.openings) {
+				for (const op of plan.openings) {
+					if (!op.rampRunM) continue;
+					const wall = plan.walls.find(w => w.id === op.wallId);
+					if (!wall) continue;
+					const points = drivewayCorners(wall, op, store.activeLevel.elevationM);
+					if (!points) continue;
+					ctx.save();
+					ctx.beginPath();
+					for (const p of points) ctx.lineTo(p.x, p.y);
+					ctx.closePath();
+					ctx.fillStyle = 'rgba(100, 116, 139, 0.12)';
+					ctx.fill();
+					ctx.strokeStyle = '#64748b';
+					ctx.lineWidth = 1.5 / z;
+					ctx.stroke();
+					ctx.restore();
+				}
+			}
+
 			// 5. Walls
 			if (layers.walls) {
 			for (const wp of computed.wallPolygons) {
@@ -578,7 +603,7 @@
 
 	function drawGrid(ctx: CanvasRenderingContext2D, opts: RenderOpts): void {
 		const { width, height, camX: cx, camY: cy, zoom: z, rulerSize } = opts;
-		let minorStep = store.snap.gridStepM || (store.plan.units === 'metric' ? 0.25 : 0.1524);
+		let minorStep = store.gridStepM;
 		while (minorStep * z < 12) {
 			minorStep *= 2;
 		}
@@ -856,6 +881,20 @@
 		ctx.stroke();
 
 		if (isDoorKind(op.kind)) {
+			if (op.stepsRunM && op.sillHeight > 0) {
+				const direction = Math.sign(op.stepsRunM);
+				const threshold = direction * halfT;
+				const run = op.stepsRunM;
+				ctx.fillStyle = '#e0cfbb';
+				ctx.fillRect(-halfW, Math.min(threshold, threshold + run), op.width, Math.abs(run));
+				ctx.strokeStyle = strokeCol;
+				ctx.lineWidth = 1.4 / z;
+				ctx.strokeRect(-halfW, Math.min(threshold, threshold + run), op.width, Math.abs(run));
+				ctx.beginPath();
+				ctx.moveTo(-halfW, threshold + run / 2);
+				ctx.lineTo(halfW, threshold + run / 2);
+				ctx.stroke();
+			}
 			const side = op.swingSide; // 1 or -1 (local Y direction)
 			const dir = op.swingDir; // 1 = hinge at -halfW, -1 = hinge at +halfW
 
@@ -2187,7 +2226,7 @@
 				worldPt.x - dragState.startWorld.x,
 				worldPt.y - dragState.startWorld.y,
 				12 / zoom,
-				store.snap.grid ? store.snap.gridStepM : 0.01
+				store.snap.grid ? store.gridSnapStepM : 0.01
 			);
 			roomSnap = { kind: res.kind, points: res.points };
 			if (res.dx === 0 && res.dy === 0 && !dragState.historyPushed) return;
@@ -2216,7 +2255,7 @@
 				worldPt.x - dragState.startWorld.x,
 				worldPt.y - dragState.startWorld.y,
 				12 / zoom,
-				store.snap.grid ? store.snap.gridStepM : 0.01
+				store.snap.grid ? store.gridSnapStepM : 0.01
 			);
 			const { dx, dy } = res;
 			roomSnap = { kind: res.kind, points: res.points };
@@ -2260,7 +2299,7 @@
 				break;
 
 			case 'wall_move': {
-				const step = store.snap.grid ? store.snap.gridStepM : 0.01;
+				const step = store.snap.grid ? store.gridSnapStepM : 0.01;
 				const dx = Math.round((worldPt.x - dragState.startWorld.x) / step) * step;
 				const dy = Math.round((worldPt.y - dragState.startWorld.y) / step) * step;
 				store.updateWall(
@@ -2294,7 +2333,7 @@
 			case 'fixture_move': {
 				const rawX = worldPt.x + dragState.offsetX;
 				const rawY = worldPt.y + dragState.offsetY;
-				const step = store.snap.grid ? store.snap.gridStepM / 2 : 0.01;
+				const step = store.snap.grid ? store.gridStepM / 2 : 0.01;
 				store.updateFixture(
 					dragState.fixtureId,
 					{

@@ -51,6 +51,8 @@ import {
 		getPlanLevels,
 		MAX_FLOOR_LEVELS,
 		renameFloorLevel,
+		updateLevelSettings,
+		type LevelSettings,
 		switchFloorLevel,
 		syncPlanLevels
 	} from '#lib/cad/levels.js';
@@ -82,7 +84,7 @@ export interface SnapSettings {
 	grid: boolean;
 	endpoint: boolean;
 	ortho: boolean;
-	gridStepM: number;
+	gridSubdivisions: Record<UnitSystem, 1 | 2 | 4>;
 }
 
 export type ExportFormat = 'pdf' | 'dxf' | 'obj' | 'png4k' | 'svg' | 'csv';
@@ -249,10 +251,10 @@ export class StudioStore {
 		isMultiLevel = $derived(this.levels.length > 1);
 		totalBuildingAreaSqM = $derived.by(() => {
 			if (!this.isMultiLevel) {
-				return this.computed.takeoff.totalNetAreaSqM;
+				return this.activeLevel.isSite ? 0 : this.computed.takeoff.totalNetAreaSqM;
 			}
 			return computeAllLevels(this.plan).reduce(
-				(sum, entry) => sum + entry.computed.takeoff.totalNetAreaSqM,
+				(sum, entry) => sum + (entry.level.isSite ? 0 : entry.computed.takeoff.totalNetAreaSqM),
 				0
 			);
 		});
@@ -270,12 +272,12 @@ export class StudioStore {
 	/** Properties for a newly drawn wall, taken from the active wall type. */
 	newWallProps(): Pick<Wall, 'thickness' | 'exterior' | 'material' | 'height'> & { typeId?: string } {
 		const t = this.activeWallType;
-		if (!t) return { thickness: 0.1524, exterior: true, material: 'drywall', height: 2.7432 };
+		if (!t) return { thickness: 0.1524, exterior: true, material: 'drywall', height: this.activeLevel.ceilingHeightM };
 		return {
 			thickness: t.thickness,
 			exterior: t.exterior,
 			material: t.material,
-			height: t.height ?? 2.7432,
+			height: t.height ?? this.activeLevel.ceilingHeightM,
 			typeId: t.id
 		};
 	}
@@ -309,8 +311,11 @@ export class StudioStore {
 		grid: true,
 		endpoint: true,
 		ortho: true,
-		gridStepM: 0.1524
+		gridSubdivisions: { metric: 4, imperial: 1 }
 	});
+
+	gridStepM = $derived(this.plan.units === 'metric' ? 0.25 : 0.1524);
+	gridSnapStepM = $derived(this.gridStepM / this.snap.gridSubdivisions[this.plan.units]);
 
 	viewMode = $state<ViewMode>('2d');
 
@@ -328,7 +333,6 @@ export class StudioStore {
 	canRedo = $derived(this.#redoStack.length > 0);
 
 	constructor() {
-		this.snap.gridStepM = this.plan.units === 'metric' ? 0.25 : 0.1524;
 		if (typeof window !== 'undefined') {
 			try {
 				const storedKey = window.localStorage.getItem(STORAGE_LICENSE_KEY);
@@ -422,7 +426,6 @@ export class StudioStore {
 		loadPlan(nextPlan: FloorPlan): void {
 			this.pushHistory(true);
 			this.plan = normalizePlan(clonePlan(nextPlan));
-			this.snap.gridStepM = this.plan.units === 'metric' ? 0.25 : 0.1524;
 			this.clearSelection();
 			this.#persist();
 		}
@@ -1104,6 +1107,14 @@ export class StudioStore {
 			});
 		}
 
+		setLevelSettings(settings: LevelSettings): void {
+			const next = updateLevelSettings(this.plan, settings);
+			if (next === this.plan) return;
+			this.pushHistory();
+			this.plan = next;
+			this.#persist();
+		}
+
 		renameLevel(levelId: string, name: string): void {
 			const trimmed = name.trim();
 			if (!trimmed) return;
@@ -1147,7 +1158,6 @@ export class StudioStore {
 		};
 		if (patch.units) {
 			writeUnitsPref(patch.units);
-			this.snap.gridStepM = patch.units === 'metric' ? 0.25 : 0.1524;
 		}
 		this.#persist();
 	}

@@ -11,6 +11,7 @@ import {
 	getPlanLevels,
 	MAX_FLOOR_LEVELS,
 	renameFloorLevel,
+	updateLevelSettings,
 	switchFloorLevel,
 	syncPlanLevels
 } from './levels.js';
@@ -238,5 +239,32 @@ describe('Multi-Story Floor Level Engine', () => {
 		expect(combined.paintGallons2Coats).toBeGreaterThan(5);
 		expect(combined.baseboardLinearM).toBeGreaterThan(30);
 		expect(combined.flooringSqMWith10PctWaste).toBeGreaterThan(combined.floorAreaSqM);
+	});
+});
+
+describe('floor settings', () => {
+	it('keeps the active geometry and the slab aligned when inserting a basement', () => {
+		const house = updateLevelSettings(makeSimpleLegacyPlan(), {
+			elevationM: 1.24, ceilingHeightM: 2.84, slabThicknessM: 0.3
+		});
+		const added = addFloorLevel(house, { position: 'below', copyExteriorWalls: true });
+		expect(getActiveLevel(added).elevationM).toBeCloseTo(1.24 - 0.3 - DEFAULT_CEILING_HEIGHT_M);
+		const plan = updateLevelSettings(added, {
+			elevationM: -1.24, ceilingHeightM: 2.18, slabThicknessM: 0
+		});
+		const [base, upper] = getPlanLevels(plan);
+		expect(base.elevationM + base.ceilingHeightM).toBeCloseTo(upper.elevationM - upper.slabThicknessM);
+		expect(plan.walls.every(w => w.height === 2.18)).toBe(true);
+		expect(switchFloorLevel(plan, upper.id).walls).toEqual(house.walls);
+		expect(upper.walls.every(w => w.height === 2.84)).toBe(true);
+	});
+
+	it('excludes the site from building totals and ignores invalid dimensions', () => {
+		const site = updateLevelSettings(makeSimpleLegacyPlan(), {
+			isSite: true, elevationM: 0, ceilingHeightM: 2, slabThicknessM: 0
+		});
+		expect(computeCombinedBuildingTakeoff(computeAllLevels(site)).floorAreaSqM).toBe(0);
+		expect(updateLevelSettings(site, { ...getActiveLevel(site), elevationM: NaN })).toBe(site);
+		expect(updateLevelSettings(site, { ...getActiveLevel(site), slabThicknessM: -1 })).toBe(site);
 	});
 });

@@ -32,6 +32,7 @@
 		SYMBOL_CATEGORIES,
 		getSymbolById
 	} from '#lib/cad/symbols.js';
+	import { drivewayThreshold } from '#lib/cad/driveway.js';
 	import { STARTER_TEMPLATES } from '#lib/cad/templates.js';
 	import { syncPlanLevels } from '#lib/cad/levels.js';
 	import { roomWallTypeId, uniqueWallTypeName } from '#lib/cad/wallTypes.js';
@@ -50,6 +51,8 @@
 
 	type InspectorTab = 'inspect' | 'walls' | 'library' | 'takeoff' | 'layers';
 
+	let levelDialog: HTMLDialogElement;
+	let editingLevel = $state(false);
 	let inspectorTab = $state<InspectorTab>('inspect');
 	let mounted = $state(false);
 	let inspectorOpenMobile = $state(false);
@@ -58,7 +61,7 @@
 		let quickRoomModalOpen = $state(false);
 			let dxfImportModalOpen = $state(false);
 		let anyModalOpen = $derived(
-			exportModalOpen || traceModalOpen || quickRoomModalOpen || dxfImportModalOpen
+			editingLevel || exportModalOpen || traceModalOpen || quickRoomModalOpen || dxfImportModalOpen
 		);
 			let dxfImportBannerOpen = $state(false);
 			let plansMenuOpen = $state(false);
@@ -786,6 +789,7 @@
 		}
 
 	function handleGlobalKeyDown(e: KeyboardEvent): void {
+		if (editingLevel) return;
 		if (e.key === 'Escape') {
 			let handled = false;
 			if (pendingTypedEdit) {
@@ -1468,11 +1472,23 @@
 					type="button"
 					class="snap-pill"
 					class:active={store.snap.grid}
-					title="Snap to Grid"
+					aria-pressed={store.snap.grid}
+					title={tr('Snap to Grid', 'Привязка к сетке')}
 					onclick={() => (store.snap.grid = !store.snap.grid)}
 				>
-					Grid
+					{tr('Grid', 'Сетка')}
 				</button>
+				<select
+					class="snap-pill"
+					aria-label={tr('Grid snap step', 'Шаг привязки к сетке')}
+					title={tr('Grid snap step', 'Шаг привязки к сетке')}
+					bind:value={store.snap.gridSubdivisions[store.plan.units]}
+					disabled={!store.snap.grid}
+				>
+					<option value={1}>1</option>
+					<option value={2}>½</option>
+					<option value={4}>¼</option>
+				</select>
 				<button
 					type="button"
 					class="snap-pill"
@@ -1499,7 +1515,7 @@
 			<!-- Multi-Story Architectural Level Strip (34px) -->
 			<div class="level-strip" role="region" aria-label="Floor levels">
 				<div class="level-tabs" role="tablist" aria-label="Building stories">
-					{#each store.levels as lvl (lvl.id)}
+					{#each [...store.levels].sort((a, b) => Number(!!b.isSite) - Number(!!a.isSite)) as lvl (lvl.id)}
 						{@const isActive = lvl.id === store.activeLevel.id}
 						{#if renamingLevelId === lvl.id}
 							<form
@@ -1590,6 +1606,51 @@
 					{/if}
 				</div>
 
+				<button type="button" class="level-action-btn settings-btn"
+					onclick={() => {
+						cancelTypedWallEdit();
+						editingLevel = true;
+						levelDialog.showModal();
+					}}>
+					{tr('Floor settings', 'Настройки этажа')}
+				</button>
+				<dialog bind:this={levelDialog} class="floor-dialog" onclose={() => (editingLevel = false)}>
+					{#if editingLevel}
+						<form onsubmit={(e) => {
+							e.preventDefault();
+							const data = new FormData(e.currentTarget);
+							store.setLevelSettings({
+								elevationM: Number(data.get('elevation')),
+								ceilingHeightM: Number(data.get('height')),
+								slabThicknessM: Number(data.get('slab')),
+								isSite: data.has('site')
+							});
+							levelDialog.close();
+						}}>
+							<h3>{store.activeLevel.name}</h3>
+							<label class="insp-field">
+								<span>{tr('Floor elevation above grade (m)', 'Отметка пола относительно земли (м)')}</span>
+								<input type="number" name="elevation" min="-1000" max="1000" step="any" required value={store.activeLevel.elevationM} />
+							</label>
+							<label class="insp-field">
+								<span>{tr('Height of all walls (m)', 'Высота всех стен (м)')}</span>
+								<input type="number" name="height" min="0.01" max="100" step="any" required value={store.activeLevel.ceilingHeightM} />
+							</label>
+							<label class="insp-field">
+								<span>{tr('Slab below floor (m)', 'Толщина перекрытия под полом (м)')}</span>
+								<input type="number" name="slab" min="0" max="10" step="any" required value={store.activeLevel.slabThicknessM} />
+							</label>
+							<label><input type="checkbox" name="site" checked={store.activeLevel.isSite} />
+								{tr('Site boundary · exclude from building area', 'Участок · исключить из площади дома')}
+							</label>
+							<div class="insp-row-2">
+								<button type="button" class="btn btn-sm" onclick={() => levelDialog.close()}>{tr('Cancel', 'Отмена')}</button>
+								<button class="btn btn-primary btn-sm" type="submit">{tr('Apply', 'Применить')}</button>
+							</div>
+						</form>
+					{/if}
+				</dialog>
+
 				<div class="level-controls">
 					{#if store.belowLevel}
 						<button
@@ -1606,7 +1667,7 @@
 
 					{#if store.isMultiLevel}
 						<span class="level-total-badge mono hide-xs">
-							{store.levels.length} Floors · {formatArea(store.totalBuildingAreaSqM, store.plan.units)} total
+							{store.levels.filter(l => !l.isSite).length} Floors · {formatArea(store.totalBuildingAreaSqM, store.plan.units)} total
 						</span>
 						<button
 							type="button"
@@ -1736,7 +1797,7 @@
 				{:else if store.viewMode === '3d'}
 					<div class="pane-full">
 						{#if mounted}
-							<Viewport3D
+							<Viewport3D {locale}
 								bind:this={viewport3dRef}
 								{store}
 								onOpenExportModal={() => (exportModalOpen = true)}
@@ -1757,7 +1818,7 @@
 						</div>
 						<div class="split-pane split-right">
 							{#if mounted}
-								<Viewport3D
+								<Viewport3D {locale}
 									bind:this={viewport3dRef}
 									{store}
 									onOpenExportModal={() => (exportModalOpen = true)}
@@ -2092,6 +2153,7 @@
 							</button>
 						</div>
 					{:else if selectedOpening}
+						{@const host = store.plan.walls.find(w => w.id === selectedOpening.wallId)}
 						<div class="insp-section">
 							<div class="insp-head">
 								<h3>{isDoorKind(selectedOpening.kind) ? 'Door' : 'Window'} Properties</h3>
@@ -2112,6 +2174,28 @@
 									{/each}
 								</select>
 							</label>
+
+							{#if host && isDoorKind(selectedOpening.kind) && drivewayThreshold(host, selectedOpening, store.activeLevel.elevationM) < 0}
+								{@const threshold = drivewayThreshold(host, selectedOpening, store.activeLevel.elevationM)}
+								{@const run = selectedOpening.rampRunM ?? 0}
+								<label class="insp-field">
+									<span>{tr('Driveway length (m) · 0 disables', 'Длина въезда (м) · 0 выключает')}</span>
+									<input type="number" min="0" max="100" step="any" value={Math.abs(run)}
+										onchange={(e) => {
+											const length = e.currentTarget.valueAsNumber;
+											if (!Number.isFinite(length) || !e.currentTarget.validity.valid) {
+												e.currentTarget.value = String(Math.abs(run));
+												return;
+											}
+											store.updateOpening(selectedOpening.id, { rampRunM: length ? (run < 0 ? -length : length) : undefined });
+										}} />
+								</label>
+								{#if run}
+									<button class="btn btn-sm" type="button" onclick={() => store.updateOpening(selectedOpening.id, { rampRunM: -run })}>
+										{tr('Reverse driveway', 'Развернуть въезд')} · {Math.abs(100 * threshold / run).toFixed(1)}%
+									</button>
+								{/if}
+							{/if}
 
 							<div class="insp-row-2">
 								<label class="insp-field">
@@ -3491,6 +3575,11 @@
 		color: #ffffff;
 	}
 
+	.snap-pill:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
 	/* Center Stage */
 	.center-stage {
 		flex: 1;
@@ -3500,6 +3589,19 @@
 		flex-direction: column;
 		position: relative;
 	}
+
+	.settings-btn { flex-shrink: 0; white-space: nowrap; }
+	.floor-dialog {
+		width: min(360px, 90vw);
+		border: 1px solid #dadde2;
+		border-radius: 8px;
+		padding: 20px;
+		color: #111418;
+		font-size: 13px;
+	}
+	.floor-dialog::backdrop { background: rgb(15 23 42 / 35%); }
+	.floor-dialog form { display: grid; gap: 12px; }
+	.floor-dialog h3 { margin: 0; overflow-wrap: anywhere; }
 
 	.level-strip {
 		height: 34px;
@@ -3717,7 +3819,7 @@
 		border-color: #fecaca;
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 1000px) {
 		.level-strip {
 			height: auto;
 			min-height: 34px;
